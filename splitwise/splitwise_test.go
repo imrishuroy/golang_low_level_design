@@ -83,3 +83,34 @@ func TestPercentSplitNearlyHundred(t *testing.T) {
 		t.Error("expected error when percentages sum to 99.98")
 	}
 }
+
+func TestExpenseService(t *testing.T) {
+	svc := NewExpenseService()
+	exp, err := svc.CreateExpense("e1", "dinner", "alice", 90,
+		NewEqualSplitStrategy(), []string{"alice", "bob", "charlie"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exp.ID != "e1" || exp.PayerID != "alice" || exp.Amount != 90 {
+		t.Error("wrong expense fields")
+	}
+	if len(exp.Splits) != 3 {
+		t.Fatalf("want 3 splits, got %d", len(exp.Splits))
+	}
+}
+
+func TestExpenseServiceValidation(t *testing.T) {
+	svc := NewExpenseService()
+	_, err := svc.CreateExpense("e1", "dinner", "", 90, NewEqualSplitStrategy(), []string{"alice"}, nil)
+	if err == nil {
+		t.Error("expected error for empty payerID")
+	}
+	_, err = svc.CreateExpense("e1", "dinner", "alice", 0, NewEqualSplitStrategy(), []string{"alice"}, nil)
+	if err == nil {
+		t.Error("expected error for zero amount")
+	}
+	_, err = svc.CreateExpense("e1", "dinner", "alice", 90, NewEqualSplitStrategy(), []string{}, nil)
+	if err == nil {
+		t.Error("expected error for empty participants")
+	}
+}
