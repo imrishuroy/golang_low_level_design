@@ -209,7 +209,7 @@ func TestSimplifyDebts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Net: alice=0, bob=0, charlie=-30 -> charlie pays alice 30 (or similar simplification)
+	// Net: alice=+30, bob=0, charlie=-30 -> charlie pays alice 30
 	if len(settlements) == 0 {
 		t.Error("expected at least one settlement")
 	}
@@ -240,5 +240,50 @@ func TestCreateGroupInvalidMember(t *testing.T) {
 	_, err := sw.CreateGroup("g", []string{"nonexistent"})
 	if err == nil {
 		t.Error("expected error for nonexistent member ID")
+	}
+}
+
+func TestPayerNotInParticipants(t *testing.T) {
+	sw := NewSplitwise()
+	alice := sw.AddUser("Alice", "alice@x.com")
+	bob := sw.AddUser("Bob", "bob@x.com")
+	charlie := sw.AddUser("Charlie", "charlie@x.com")
+	g, _ := sw.CreateGroup("g", []string{alice.ID, bob.ID, charlie.ID})
+
+	// Alice pays $60 but is NOT listed as a participant.
+	// Bob and Charlie each owe Alice $30; alice's own share is irrelevant.
+	err := sw.AddExpense(g.ID, alice.ID, "dinner", 60,
+		NewEqualSplitStrategy(), []string{bob.ID, charlie.ID}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bal, err := sw.GetBalance(alice.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(bal[bob.ID]-30) > 0.001 {
+		t.Errorf("bob owes alice 30, got %f", bal[bob.ID])
+	}
+	if math.Abs(bal[charlie.ID]-30) > 0.001 {
+		t.Errorf("charlie owes alice 30, got %f", bal[charlie.ID])
+	}
+}
+
+func TestSettleNegativeAmount(t *testing.T) {
+	sw := NewSplitwise()
+	alice := sw.AddUser("Alice", "alice@x.com")
+	bob := sw.AddUser("Bob", "bob@x.com")
+	g, _ := sw.CreateGroup("g", []string{alice.ID, bob.ID})
+	sw.AddExpense(g.ID, bob.ID, "lunch", 60,
+		NewEqualSplitStrategy(), []string{alice.ID, bob.ID}, nil)
+
+	err := sw.Settle(alice.ID, bob.ID, -10)
+	if err == nil {
+		t.Error("expected error for negative settle amount")
+	}
+	err = sw.Settle(alice.ID, bob.ID, 0)
+	if err == nil {
+		t.Error("expected error for zero settle amount")
 	}
 }

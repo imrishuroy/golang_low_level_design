@@ -2,7 +2,10 @@
 // This is the only file that knows all concrete types -- Dependency Injection.
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"sort"
+)
 
 func main() {
 	sw := NewSplitwise()
@@ -80,11 +83,22 @@ func printBalances(sw *Splitwise, users []*User) {
 	}
 	for _, u := range users {
 		bal, _ := sw.GetBalance(u.ID)
-		for counterID, amount := range bal {
+		// Sort counterparty IDs for deterministic output.
+		counterIDs := make([]string, 0, len(bal))
+		for id := range bal {
+			counterIDs = append(counterIDs, id)
+		}
+		sort.Strings(counterIDs)
+		for _, counterID := range counterIDs {
+			amount := bal[counterID]
+			name := names[counterID]
+			if name == "" {
+				name = counterID
+			}
 			if amount > 0.001 {
-				fmt.Printf("  %s is owed $%.2f by %s\n", u.Name, amount, names[counterID])
+				fmt.Printf("  %s is owed $%.2f by %s\n", u.Name, amount, name)
 			} else if amount < -0.001 {
-				fmt.Printf("  %s owes $%.2f to %s\n", u.Name, -amount, names[counterID])
+				fmt.Printf("  %s owes $%.2f to %s\n", u.Name, -amount, name)
 			}
 		}
 	}

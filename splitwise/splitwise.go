@@ -108,6 +108,9 @@ func (sw *Splitwise) GetBalance(userID string) (map[string]float64, error) {
 
 // Settle records a payment from fromID to toID and reduces the debt accordingly.
 func (sw *Splitwise) Settle(fromID, toID string, amount float64) error {
+	if amount <= 0 {
+		return fmt.Errorf("settle amount must be positive, got %.2f", amount)
+	}
 	if _, ok := sw.users[fromID]; !ok {
 		return fmt.Errorf("user %q not found", fromID)
 	}
@@ -118,7 +121,8 @@ func (sw *Splitwise) Settle(fromID, toID string, amount float64) error {
 	if owed < 0.001 {
 		return fmt.Errorf("%q does not owe %q anything", fromID, toID)
 	}
-	if amount > owed+0.01 {
+	// Use the same epsilon as updateBalance so a settle of exactly `owed` always cleans up the entry.
+	if amount > owed+0.001 {
 		return fmt.Errorf("settle amount %.2f exceeds debt of %.2f from %q to %q", amount, owed, fromID, toID)
 	}
 	sw.updateBalance(toID, fromID, -amount)
