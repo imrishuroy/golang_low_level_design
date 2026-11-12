@@ -109,3 +109,125 @@ func TestMultiDiceSum(t *testing.T) {
 		}
 	}
 }
+
+// fixedDice always returns the same value, used for deterministic snake/ladder tests.
+type fixedDice struct{ val int }
+
+func (d *fixedDice) Roll() int { return d.val }
+
+func makeBoard(t *testing.T) *Board {
+	t.Helper()
+	b, err := NewBoard(10, []Snake{{Head: 50, Tail: 20}}, []Ladder{{Bottom: 10, Top: 60}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestCurrentPlayer(t *testing.T) {
+	b := makeBoard(t)
+	p1 := &Player{ID: "1", Name: "P1"}
+	p2 := &Player{ID: "2", Name: "P2"}
+	g, err := NewGame(b, []*Player{p1, p2}, NewStandardDice(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.CurrentPlayer() != p1 {
+		t.Error("first turn should be P1")
+	}
+}
+
+func TestRollAndMoveAdvancesTurn(t *testing.T) {
+	b, _ := NewBoard(10, nil, nil)
+	p1 := &Player{ID: "1", Name: "P1"}
+	p2 := &Player{ID: "2", Name: "P2"}
+	g, _ := NewGame(b, []*Player{p1, p2}, NewStandardDice(99))
+	g.RollAndMove()
+	if g.CurrentPlayer() != p2 {
+		t.Error("turn should advance to P2 after P1 moves")
+	}
+}
+
+func TestRollAndMoveOvershoot(t *testing.T) {
+	b, _ := NewBoard(10, nil, nil)
+	p1 := &Player{ID: "1", Name: "P1", Position: 98}
+	g, _ := NewGame(b, []*Player{p1}, NewStandardDice(42))
+	for i := 0; i < 20; i++ {
+		g.RollAndMove()
+		if g.Status == Finished {
+			break
+		}
+		if p1.Position > b.MaxPosition() {
+			t.Errorf("position %d exceeds max %d", p1.Position, b.MaxPosition())
+		}
+	}
+}
+
+func TestSnakeApplied(t *testing.T) {
+	b, _ := NewBoard(10, []Snake{{Head: 50, Tail: 20}}, nil)
+	p1 := &Player{ID: "1", Name: "P1", Position: 44}
+	// dice returns 6 -> position becomes 50 -> snake -> 20
+	g, _ := NewGame(b, []*Player{p1}, &fixedDice{val: 6})
+	g.RollAndMove()
+	if p1.Position != 20 {
+		t.Errorf("snake: want 20, got %d", p1.Position)
+	}
+}
+
+func TestLadderApplied(t *testing.T) {
+	b, _ := NewBoard(10, nil, []Ladder{{Bottom: 10, Top: 60}})
+	p1 := &Player{ID: "1", Name: "P1", Position: 4}
+	// dice returns 6 -> position becomes 10 -> ladder -> 60
+	g, _ := NewGame(b, []*Player{p1}, &fixedDice{val: 6})
+	g.RollAndMove()
+	if p1.Position != 60 {
+		t.Errorf("ladder: want 60, got %d", p1.Position)
+	}
+}
+
+func TestWinCondition(t *testing.T) {
+	b, _ := NewBoard(10, nil, nil)
+	p1 := &Player{ID: "1", Name: "P1", Position: 94}
+	g, _ := NewGame(b, []*Player{p1}, &fixedDice{val: 6})
+	g.RollAndMove()
+	if g.Status != Finished {
+		t.Error("game should be finished")
+	}
+	if g.GetWinner() != p1 {
+		t.Error("P1 should be the winner")
+	}
+}
+
+func TestGameAlreadyFinished(t *testing.T) {
+	b, _ := NewBoard(10, nil, nil)
+	p1 := &Player{ID: "1", Name: "P1", Position: 94}
+	g, _ := NewGame(b, []*Player{p1}, &fixedDice{val: 6})
+	g.RollAndMove()
+	_, err := g.RollAndMove()
+	if err == nil {
+		t.Error("expected error after game is finished")
+	}
+}
+
+func TestNewGameValidation(t *testing.T) {
+	b, _ := NewBoard(10, nil, nil)
+	_, err := NewGame(b, []*Player{}, NewStandardDice(1))
+	if err == nil {
+		t.Error("expected error for zero players")
+	}
+	_, err = NewGame(nil, []*Player{{ID: "1"}}, NewStandardDice(1))
+	if err == nil {
+		t.Error("expected error for nil board")
+	}
+}
+
+func TestTwoPlayersOnSameCell(t *testing.T) {
+	b, _ := NewBoard(10, nil, nil)
+	p1 := &Player{ID: "1", Name: "P1", Position: 50}
+	p2 := &Player{ID: "2", Name: "P2", Position: 50}
+	g, _ := NewGame(b, []*Player{p1, p2}, NewStandardDice(1))
+	for i := 0; i < 4 && g.Status == InProgress; i++ {
+		g.RollAndMove()
+	}
+	// No panic = test passes
+}
