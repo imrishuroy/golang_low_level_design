@@ -256,13 +256,15 @@ Say: One function, one lookup, no recursion. This encodes the no-chaining rule. 
 10x10 board. Snake: {Head:50, Tail:20}. Ladder: {Bottom:10, Top:60}.
 
 ```
-Setup: Alice (A) at 0, Bob (B) at 0.
+Setup: Alice (A) at 0, Bob (B) at 0. Single die, range [1-6].
 
-Turn 1: A rolls 10 -> 0+10=10 -> ladders[10]=60 -> A at 60.
-Turn 2: B rolls 5  -> 0+5=5   -> no snake or ladder -> B at 5.
-Turn 3: A rolls 40 -> 60+40=100 -> ApplyCell(100) -> no snake, no ladder -> A at 100 == MaxPosition.
+Turn 1: A rolls 4 -> 0+4=4.                            A at 4.
+Turn 2: B rolls 2 -> 0+2=2.                            B at 2.
+Turn 3: A rolls 6 -> 4+6=10 -> ladders[10]=60 -> 60.  A at 60. (ladder!)
+  ... several turns pass ...
+Turn N: A at 96, rolls 4 -> 96+4=100 == MaxPosition -> EXACT WIN.
          Status = Finished. Winner = Alice.
-Turn 4: B tries to roll -> error: "game is already finished".
+Turn N+1: B tries to roll -> error: "game is already finished".
 
 Overshoot check: B at 97, rolls 5 -> 97+5=102 > 100 -> newPos=97.
                  ApplyCell NOT called. B stays at 97.

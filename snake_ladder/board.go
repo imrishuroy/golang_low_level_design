@@ -29,7 +29,7 @@ func NewBoard(size int, snakes []Snake, ladders []Ladder) (*Board, error) {
 			return nil, fmt.Errorf("snake position %d out of range [1, %d]", s.Head, max)
 		}
 		if s.Tail < 1 || s.Tail > max {
-			return nil, fmt.Errorf("snake position %d out of range [1, %d]", s.Tail, max)
+			return nil, fmt.Errorf("snake tail position %d out of range [1, %d]", s.Tail, max)
 		}
 		if s.Head == max {
 			return nil, fmt.Errorf("snake cannot start at the final cell %d", max)

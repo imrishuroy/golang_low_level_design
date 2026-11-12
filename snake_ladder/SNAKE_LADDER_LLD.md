@@ -277,20 +277,26 @@ Exact equality is correct here because overshoot prevents the player from exceed
 Trace a 2-player game segment with a 10x10 board, snake at `{Head:50, Tail:20}`, ladder at `{Bottom:10, Top:60}`:
 
 ```
-Setup: Alice (A) at 0, Bob (B) at 0.
+Setup: Alice (A) at 0, Bob (B) at 0. Single die, range [1-6].
 
-Turn 1: A rolls 10 -> 0+10=10 -> ladder -> 60. A at 60.
-Turn 2: B rolls 5  -> 0+5=5.                  B at 5.
-Turn 3: A rolls 40 -> 60+40=100 -> EXACT WIN.
+Turn 1: A rolls 4 -> 0+4=4.                            A at 4.
+Turn 2: B rolls 2 -> 0+2=2.                            B at 2.
+Turn 3: A rolls 6 -> 4+6=10 -> ladders[10]=60 -> 60.  A at 60. (ladder!)
+  ... several turns pass ...
+Turn N: A at 96, rolls 4 -> 96+4=100 -> EXACT WIN.
          Status = Finished. Winner = Alice.
-
-Turn 4: B tries to roll -> error: "game is already finished".
+Turn N+1: B tries to roll -> error: "game is already finished".
 
 Overshoot check: B at 97, rolls 5 -> 97+5=102 > 100 -> newPos=97 (stay).
-Snake check: A at 44, rolls 6 -> 44+6=50 -> snakes[50]=20 -> A at 20 (snake!).
+                 ApplyCell NOT called.
+Snake check:     A at 44, rolls 6 -> 44+6=50 -> snakes[50]=20 -> A at 20. (snake!)
+No chaining:     Suppose snake {Head:80, Tail:30} and ladder {Bottom:30, Top:70} exist.
+                 A at 74 rolls 6 -> 74+6=80 -> snakes[80]=30. A at 30.
+                 ApplyCell is NOT called again -- ladder{30->70} does not apply.
 
-Check: overshoot leaves position unchanged. Snake applies to the rolled cell,
-       not the original. Win is detected before turn advances.
+Check: overshoot leaves position unchanged and no transformation is applied.
+       Snake applies to the rolled cell, not the starting position.
+       Win is detected before turn advances.
 ```
 
 ---
@@ -320,4 +326,4 @@ A: Add an `EventObserver` interface with an `OnMove(player, roll, from, to int)`
 
 **Mid-level (SDE2):** Separates `Board`, `Game`, and `Player` into distinct types. Validates board construction -- snakes go down, ladders go up, positions are in bounds, no overlap. Introduces a `Dice` interface for testability. Uses a `GameStatus` enum. Handles overshoot. Writes tests that use a `fixedDice` to control outcomes. Explains the no-chaining rule when asked.
 
-**Senior:** All of the above, plus: names the Strategy pattern for `Dice` and explains why it enables `MultiDice` without modifying `Game`. Explains `ApplyCell`'s single-transformation contract and why `RollAndMove` calls it at most once. Calls the SimplifyDebts analogy when discussing min-transactions. Suggests the `EventObserver` extension for notifications. Proactively asks the clarifying question about chaining before implementing.
+**Senior:** All of the above, plus: names the Strategy pattern for `Dice` and explains why it enables `MultiDice` without modifying `Game`. Explains `ApplyCell`'s single-transformation contract and why `RollAndMove` calls it at most once -- and what "chaining" would cost (recursive descent with unknown termination). Suggests the `EventObserver` extension for move notifications. Proactively asks the clarifying question about chaining before implementing, and explains the trade-off between the simple single-lookup design and an optional recursive one.

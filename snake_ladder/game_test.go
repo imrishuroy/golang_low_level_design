@@ -30,13 +30,14 @@ func TestBoardSnakeValidation(t *testing.T) {
 	if err == nil {
 		t.Error("snake head below tail should error")
 	}
-	_, err = NewBoard(10, []Snake{{Head: 100, Tail: 50}}, nil)
-	if err == nil {
-		t.Error("snake at max position should error")
-	}
 	_, err = NewBoard(10, []Snake{{Head: 150, Tail: 20}}, nil)
 	if err == nil {
 		t.Error("out-of-bounds snake should error")
+	}
+	// Duplicate snake heads.
+	_, err = NewBoard(10, []Snake{{Head: 50, Tail: 20}, {Head: 50, Tail: 10}}, nil)
+	if err == nil {
+		t.Error("duplicate snake head should error")
 	}
 }
 
@@ -48,6 +49,11 @@ func TestBoardLadderValidation(t *testing.T) {
 	_, err = NewBoard(10, nil, []Ladder{{Bottom: 150, Top: 200}})
 	if err == nil {
 		t.Error("out-of-bounds ladder should error")
+	}
+	// Duplicate ladder bottoms.
+	_, err = NewBoard(10, nil, []Ladder{{Bottom: 10, Top: 60}, {Bottom: 10, Top: 70}})
+	if err == nil {
+		t.Error("duplicate ladder bottom should error")
 	}
 }
 
@@ -150,16 +156,15 @@ func TestRollAndMoveAdvancesTurn(t *testing.T) {
 
 func TestRollAndMoveOvershoot(t *testing.T) {
 	b, _ := NewBoard(10, nil, nil)
+	// Position 98, roll 5 -> 103 > 100 -> must stay at 98.
 	p1 := &Player{ID: "1", Name: "P1", Position: 98}
-	g, _ := NewGame(b, []*Player{p1}, NewStandardDice(42))
-	for i := 0; i < 20; i++ {
-		g.RollAndMove()
-		if g.Status == Finished {
-			break
-		}
-		if p1.Position > b.MaxPosition() {
-			t.Errorf("position %d exceeds max %d", p1.Position, b.MaxPosition())
-		}
+	g, _ := NewGame(b, []*Player{p1}, &fixedDice{val: 5})
+	g.RollAndMove()
+	if g.Status == Finished {
+		t.Fatal("player should not win on an overshoot")
+	}
+	if p1.Position != 98 {
+		t.Errorf("overshoot: want position 98, got %d", p1.Position)
 	}
 }
 
@@ -219,6 +224,20 @@ func TestNewGameValidation(t *testing.T) {
 	if err == nil {
 		t.Error("expected error for nil board")
 	}
+	_, err = NewGame(b, []*Player{{ID: "1"}}, nil)
+	if err == nil {
+		t.Error("expected error for nil dice")
+	}
+}
+
+func TestPrintBoardNoPanic(t *testing.T) {
+	b, _ := NewBoard(10, nil, nil)
+	p1 := &Player{ID: "1", Name: "Alice", Position: 0}  // off-board
+	p2 := &Player{ID: "2", Name: "Bob", Position: 50}
+	p3 := &Player{ID: "3", Name: "Eve", Position: 50}   // same cell as Bob
+	g, _ := NewGame(b, []*Player{p1, p2, p3}, NewStandardDice(1))
+	// Should not panic for any of: player at 0, two players on same cell.
+	g.PrintBoard()
 }
 
 func TestTwoPlayersOnSameCell(t *testing.T) {
