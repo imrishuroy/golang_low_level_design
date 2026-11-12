@@ -89,3 +89,23 @@ func TestBoardMaxPosition(t *testing.T) {
 		t.Errorf("want 100, got %d", b.MaxPosition())
 	}
 }
+
+func TestStandardDiceRange(t *testing.T) {
+	d := NewStandardDice(42)
+	for i := 0; i < 200; i++ {
+		v := d.Roll()
+		if v < 1 || v > 6 {
+			t.Fatalf("roll %d out of range [1,6]", v)
+		}
+	}
+}
+
+func TestMultiDiceSum(t *testing.T) {
+	d := NewMultiDice(NewStandardDice(1), NewStandardDice(2))
+	for i := 0; i < 200; i++ {
+		v := d.Roll()
+		if v < 2 || v > 12 {
+			t.Fatalf("multi-dice roll %d out of range [2,12]", v)
+		}
+	}
+}
