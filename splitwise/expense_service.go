@@ -25,6 +25,9 @@ func (s *ExpenseService) CreateExpense(id, description, payerID string, amount f
 	if len(participants) == 0 {
 		return nil, errors.New("expense must have at least one participant")
 	}
+	if strategy == nil {
+		return nil, errors.New("split strategy cannot be nil")
+	}
 	splits, err := strategy.Calculate(amount, participants, shares)
 	if err != nil {
 		return nil, fmt.Errorf("split calculation failed: %w", err)

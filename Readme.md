@@ -1,0 +1,1 @@
+cd /Users/rishu.kumar/Developer/golang_low_level_design && go run ./lld-site

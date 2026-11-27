@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LLD Study</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/styles/github-dark.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar">
+      <div class="sidebar-header">
+        <span class="logo">LLD Study</span>
+        <button id="sidebar-toggle" title="Close sidebar">&#8249;</button>
+      </div>
+      <div class="search-wrap">
+        <input id="search" type="text" placeholder="Filter questions…" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="sidebar-section-label">Questions</div>
+      <nav id="question-list"></nav>
+      <div class="sidebar-section-label" id="ref-label" style="display:none">References</div>
+      <nav id="ref-list"></nav>
+    </aside>
+
+    <button id="sidebar-open" title="Open sidebar">&#8250;</button>
+
+    <main id="main">
+      <div id="welcome">
+        <div class="welcome-inner">
+          <div class="welcome-title">LLD Study</div>
+          <div class="welcome-sub">Select a question from the sidebar</div>
+          <div class="welcome-hint">Tip: select any text in a document, then pick a highlight color to annotate it. Highlights persist across sessions.</div>
+        </div>
+      </div>
+
+      <div id="question-view" hidden>
+        <div id="question-header">
+          <div class="question-title-row">
+            <h1 id="question-name"></h1>
+            <select id="status-select" title="Study status">
+              <option value="">Status</option>
+              <option value="studying">Studying</option>
+              <option value="done">Done</option>
+              <option value="review">Needs Review</option>
+            </select>
+          </div>
+          <div id="doc-tabs" class="tabs"></div>
+        </div>
+        <div id="content-area"></div>
+      </div>
+    </main>
+  </div>
+
+  <div id="hl-toolbar">
+    <button class="hl-btn" data-color="yellow" title="Yellow">&#9679;</button>
+    <button class="hl-btn" data-color="green" title="Green">&#9679;</button>
+    <button class="hl-btn" data-color="blue" title="Blue">&#9679;</button>
+    <button class="hl-btn" data-color="pink" title="Pink">&#9679;</button>
+    <div class="hl-sep"></div>
+    <button class="hl-erase" title="Remove highlight (or Alt+click a highlight)">&#10005;</button>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/highlight.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/languages/go.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="mermaid.min.js"></script>
+  <script>mermaid.initialize({ startOnLoad: false, theme: 'neutral' });</script>
+  <script src="app.js"></script>
+</body>
+</html>

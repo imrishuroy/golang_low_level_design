@@ -66,6 +66,14 @@ func (sw *Splitwise) AddExpense(groupID, payerID, description string, amount flo
 	if _, ok := sw.users[payerID]; !ok {
 		return fmt.Errorf("payer %q not found", payerID)
 	}
+	if _, ok := g.Members[payerID]; !ok {
+		return fmt.Errorf("payer %q is not a member of group %q", payerID, groupID)
+	}
+	for _, pid := range participants {
+		if _, ok := g.Members[pid]; !ok {
+			return fmt.Errorf("participant %q is not a member of group %q", pid, groupID)
+		}
+	}
 	id := sw.genID()
 	exp, err := sw.service.CreateExpense(id, description, payerID, amount, strategy, participants, shares)
 	if err != nil {
@@ -197,7 +205,7 @@ func (sw *Splitwise) updateBalance(creditorID, debtorID string, delta float64) {
 		sw.balances[creditorID] = make(map[string]float64)
 	}
 	sw.balances[creditorID][debtorID] += delta
-	if math.Abs(sw.balances[creditorID][debtorID]) < 0.001 {
+	if math.Abs(sw.balances[creditorID][debtorID]) <= 0.001 {
 		delete(sw.balances[creditorID], debtorID)
 	}
 }

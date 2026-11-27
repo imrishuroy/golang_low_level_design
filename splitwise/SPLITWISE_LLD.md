@@ -588,3 +588,459 @@ I expect a cleaner separation between the orchestrator and the split logic witho
 ### Senior
 
 Senior candidates should produce a design I would be comfortable reviewing as production code. That means proactively calling out the global-vs-per-group balance trade-off and naming the specific struct field that changes if the requirement changes. It means explaining why `balances` is unexported and what invariant that protects. It means identifying that `SimplifyDebts` is the greedy approximation of the min-cash-flow problem, naming the optimal approach (max-flow), and explaining why the greedy version is a reasonable trade-off for this context. Finally, a senior candidate should proactively explain the Observer extension point for notifications without being asked, since it is the natural evolution of a fintech system.
+
+---
+
+## Class Diagram
+
+```mermaid
+classDiagram
+    class Splitwise {
+        -users map[string]*User
+        -groups map[string]*Group
+        -balances map[string]map[string]float64
+        -service *ExpenseService
+        -nextID int
+        +NewSplitwise() *Splitwise
+        +AddUser(name, email string) *User
+        +CreateGroup(name string, memberIDs []string) (*Group, error)
+        +AddExpense(groupID, payerID, description string, amount float64, strategy SplitStrategy, participants []string, shares []float64) error
+        +GetBalance(userID string) (map[string]float64, error)
+        +Settle(fromID, toID string, amount float64) error
+        +SimplifyDebts(groupID string) ([]Settlement, error)
+        -updateBalance(creditorID, debtorID string, delta float64)
+    }
+
+    class ExpenseService {
+        +NewExpenseService() *ExpenseService
+        +CreateExpense(id, description, payerID string, amount float64, strategy SplitStrategy, participants []string, shares []float64) (*Expense, error)
+    }
+
+    class SplitStrategy {
+        <<interface>>
+        +Calculate(amount float64, participants []string, shares []float64) ([]*Split, error)
+    }
+
+    class EqualSplitStrategy {
+        +Calculate(amount float64, participants []string, shares []float64) ([]*Split, error)
+    }
+
+    class ExactSplitStrategy {
+        +Calculate(amount float64, participants []string, shares []float64) ([]*Split, error)
+    }
+
+    class PercentSplitStrategy {
+        +Calculate(amount float64, participants []string, shares []float64) ([]*Split, error)
+    }
+
+    class User {
+        +ID string
+        +Name string
+        +Email string
+    }
+
+    class Group {
+        +ID string
+        +Name string
+        +Members map[string]*User
+        +Expenses []*Expense
+    }
+
+    class Expense {
+        +ID string
+        +Description string
+        +PayerID string
+        +Amount float64
+        +Splits []*Split
+    }
+
+    class Split {
+        +UserID string
+        +Amount float64
+    }
+
+    class Settlement {
+        +FromUserID string
+        +ToUserID string
+        +Amount float64
+    }
+
+    Splitwise --> ExpenseService : delegates to
+    Splitwise --> Group : manages
+    Splitwise --> User : manages
+    Splitwise --> SplitStrategy : uses
+    ExpenseService --> SplitStrategy : calls Calculate
+    SplitStrategy <|.. EqualSplitStrategy
+    SplitStrategy <|.. ExactSplitStrategy
+    SplitStrategy <|.. PercentSplitStrategy
+    Group --> Expense : contains
+    Expense --> Split : contains
+```
+
+---
+
+## Complete Implementation
+
+### models.go
+
+```go
+package main
+
+type User struct {
+	ID    string
+	Name  string
+	Email string
+}
+
+type Group struct {
+	ID       string
+	Name     string
+	Members  map[string]*User
+	Expenses []*Expense
+}
+
+type Expense struct {
+	ID          string
+	Description string
+	PayerID     string
+	Amount      float64
+	Splits      []*Split
+}
+
+type Split struct {
+	UserID string
+	Amount float64
+}
+
+type Settlement struct {
+	FromUserID string
+	ToUserID   string
+	Amount     float64
+}
+```
+
+### split_strategy.go
+
+```go
+package main
+
+type SplitStrategy interface {
+	Calculate(amount float64, participants []string, shares []float64) ([]*Split, error)
+}
+```
+
+### equal_split.go
+
+```go
+package main
+
+import "errors"
+
+type EqualSplitStrategy struct{}
+
+func NewEqualSplitStrategy() *EqualSplitStrategy { return &EqualSplitStrategy{} }
+
+func (s *EqualSplitStrategy) Calculate(amount float64, participants []string, _ []float64) ([]*Split, error) {
+	if len(participants) == 0 {
+		return nil, errors.New("equal split requires at least one participant")
+	}
+	share := amount / float64(len(participants))
+	splits := make([]*Split, len(participants))
+	for i, uid := range participants {
+		splits[i] = &Split{UserID: uid, Amount: share}
+	}
+	return splits, nil
+}
+```
+
+### exact_split.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+type ExactSplitStrategy struct{}
+
+func NewExactSplitStrategy() *ExactSplitStrategy { return &ExactSplitStrategy{} }
+
+func (s *ExactSplitStrategy) Calculate(amount float64, participants []string, shares []float64) ([]*Split, error) {
+	if len(shares) != len(participants) {
+		return nil, fmt.Errorf("exact split: got %d shares for %d participants", len(shares), len(participants))
+	}
+	var sum float64
+	for _, sh := range shares {
+		sum += sh
+	}
+	if math.Abs(sum-amount) > 0.01 {
+		return nil, fmt.Errorf("exact split: shares sum to %.2f but expense total is %.2f", sum, amount)
+	}
+	splits := make([]*Split, len(participants))
+	for i, uid := range participants {
+		splits[i] = &Split{UserID: uid, Amount: shares[i]}
+	}
+	return splits, nil
+}
+```
+
+### percent_split.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+type PercentSplitStrategy struct{}
+
+func NewPercentSplitStrategy() *PercentSplitStrategy { return &PercentSplitStrategy{} }
+
+func (s *PercentSplitStrategy) Calculate(amount float64, participants []string, shares []float64) ([]*Split, error) {
+	if len(shares) != len(participants) {
+		return nil, fmt.Errorf("percent split: got %d shares for %d participants", len(shares), len(participants))
+	}
+	var sum float64
+	for _, sh := range shares {
+		sum += sh
+	}
+	if math.Abs(sum-100.0) > 0.01 {
+		return nil, fmt.Errorf("percent split: percentages sum to %.2f, must equal 100", sum)
+	}
+	splits := make([]*Split, len(participants))
+	for i, uid := range participants {
+		splits[i] = &Split{UserID: uid, Amount: amount * shares[i] / 100.0}
+	}
+	return splits, nil
+}
+```
+
+### expense_service.go
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type ExpenseService struct{}
+
+func NewExpenseService() *ExpenseService { return &ExpenseService{} }
+
+func (s *ExpenseService) CreateExpense(id, description, payerID string, amount float64, strategy SplitStrategy, participants []string, shares []float64) (*Expense, error) {
+	if payerID == "" {
+		return nil, errors.New("expense payer cannot be empty")
+	}
+	if amount <= 0 {
+		return nil, fmt.Errorf("expense amount must be positive, got %.2f", amount)
+	}
+	if len(participants) == 0 {
+		return nil, errors.New("expense must have at least one participant")
+	}
+	if strategy == nil {
+		return nil, errors.New("split strategy cannot be nil")
+	}
+	splits, err := strategy.Calculate(amount, participants, shares)
+	if err != nil {
+		return nil, fmt.Errorf("split calculation failed: %w", err)
+	}
+	return &Expense{ID: id, Description: description, PayerID: payerID, Amount: amount, Splits: splits}, nil
+}
+```
+
+### splitwise.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"math"
+	"sort"
+)
+
+type Splitwise struct {
+	users    map[string]*User
+	groups   map[string]*Group
+	// balances[creditorID][debtorID] = amount debtor owes creditor (always non-negative)
+	balances map[string]map[string]float64
+	service  *ExpenseService
+	nextID   int
+}
+
+func NewSplitwise() *Splitwise {
+	return &Splitwise{
+		users:    make(map[string]*User),
+		groups:   make(map[string]*Group),
+		balances: make(map[string]map[string]float64),
+		service:  NewExpenseService(),
+	}
+}
+
+func (sw *Splitwise) genID() string {
+	sw.nextID++
+	return fmt.Sprintf("%d", sw.nextID)
+}
+
+func (sw *Splitwise) AddUser(name, email string) *User {
+	u := &User{ID: sw.genID(), Name: name, Email: email}
+	sw.users[u.ID] = u
+	return u
+}
+
+func (sw *Splitwise) CreateGroup(name string, memberIDs []string) (*Group, error) {
+	members := make(map[string]*User, len(memberIDs))
+	for _, id := range memberIDs {
+		u, ok := sw.users[id]
+		if !ok {
+			return nil, fmt.Errorf("user %q not found", id)
+		}
+		members[id] = u
+	}
+	g := &Group{ID: sw.genID(), Name: name, Members: members}
+	sw.groups[g.ID] = g
+	return g, nil
+}
+
+func (sw *Splitwise) AddExpense(groupID, payerID, description string, amount float64, strategy SplitStrategy, participants []string, shares []float64) error {
+	g, ok := sw.groups[groupID]
+	if !ok {
+		return fmt.Errorf("group %q not found", groupID)
+	}
+	if _, ok := sw.users[payerID]; !ok {
+		return fmt.Errorf("payer %q not found", payerID)
+	}
+	if _, ok := g.Members[payerID]; !ok {
+		return fmt.Errorf("payer %q is not a member of group %q", payerID, groupID)
+	}
+	for _, pid := range participants {
+		if _, ok := g.Members[pid]; !ok {
+			return fmt.Errorf("participant %q is not a member of group %q", pid, groupID)
+		}
+	}
+	id := sw.genID()
+	exp, err := sw.service.CreateExpense(id, description, payerID, amount, strategy, participants, shares)
+	if err != nil {
+		return err
+	}
+	g.Expenses = append(g.Expenses, exp)
+	for _, split := range exp.Splits {
+		if split.UserID == payerID {
+			continue
+		}
+		sw.updateBalance(payerID, split.UserID, split.Amount)
+	}
+	return nil
+}
+
+func (sw *Splitwise) GetBalance(userID string) (map[string]float64, error) {
+	if _, ok := sw.users[userID]; !ok {
+		return nil, fmt.Errorf("user %q not found", userID)
+	}
+	result := make(map[string]float64)
+	for debtorID, amount := range sw.balances[userID] {
+		if amount > 0.001 {
+			result[debtorID] += amount
+		}
+	}
+	for creditorID, debtors := range sw.balances {
+		if creditorID == userID {
+			continue
+		}
+		if amount, ok := debtors[userID]; ok && amount > 0.001 {
+			result[creditorID] -= amount
+		}
+	}
+	return result, nil
+}
+
+func (sw *Splitwise) Settle(fromID, toID string, amount float64) error {
+	if amount <= 0 {
+		return fmt.Errorf("settle amount must be positive, got %.2f", amount)
+	}
+	if _, ok := sw.users[fromID]; !ok {
+		return fmt.Errorf("user %q not found", fromID)
+	}
+	if _, ok := sw.users[toID]; !ok {
+		return fmt.Errorf("user %q not found", toID)
+	}
+	owed := sw.balances[toID][fromID]
+	if owed < 0.001 {
+		return fmt.Errorf("%q does not owe %q anything", fromID, toID)
+	}
+	if amount > owed+0.001 {
+		return fmt.Errorf("settle amount %.2f exceeds debt of %.2f from %q to %q", amount, owed, fromID, toID)
+	}
+	sw.updateBalance(toID, fromID, -amount)
+	return nil
+}
+
+// SimplifyDebts uses the greedy min-cash-flow algorithm: match largest creditor
+// with largest debtor until all net balances reach zero.
+func (sw *Splitwise) SimplifyDebts(groupID string) ([]Settlement, error) {
+	g, ok := sw.groups[groupID]
+	if !ok {
+		return nil, fmt.Errorf("group %q not found", groupID)
+	}
+
+	net := make(map[string]float64)
+	for memberID := range g.Members {
+		for debtorID, amount := range sw.balances[memberID] {
+			if _, inGroup := g.Members[debtorID]; inGroup {
+				net[memberID] += amount
+				net[debtorID] -= amount
+			}
+		}
+	}
+
+	type entry struct {
+		id  string
+		val float64
+	}
+	var entries []entry
+	for id, v := range net {
+		if math.Abs(v) > 0.001 {
+			entries = append(entries, entry{id, v})
+		}
+	}
+
+	var settlements []Settlement
+	for len(entries) > 1 {
+		sort.Slice(entries, func(i, j int) bool { return entries[i].val < entries[j].val })
+		debtor := entries[0]
+		creditor := entries[len(entries)-1]
+		pay := math.Min(math.Abs(debtor.val), creditor.val)
+		settlements = append(settlements, Settlement{
+			FromUserID: debtor.id,
+			ToUserID:   creditor.id,
+			Amount:     math.Round(pay*100) / 100,
+		})
+		entries[0].val += pay
+		entries[len(entries)-1].val -= pay
+		var remaining []entry
+		for _, e := range entries {
+			if math.Abs(e.val) > 0.001 {
+				remaining = append(remaining, e)
+			}
+		}
+		entries = remaining
+	}
+	return settlements, nil
+}
+
+func (sw *Splitwise) updateBalance(creditorID, debtorID string, delta float64) {
+	if sw.balances[creditorID] == nil {
+		sw.balances[creditorID] = make(map[string]float64)
+	}
+	sw.balances[creditorID][debtorID] += delta
+	if math.Abs(sw.balances[creditorID][debtorID]) <= 0.001 {
+		delete(sw.balances[creditorID], debtorID)
+	}
+}
+```

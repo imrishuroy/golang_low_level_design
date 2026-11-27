@@ -22,14 +22,14 @@ func NewBoard(size int, snakes []Snake, ladders []Ladder) (*Board, error) {
 
 	snakeMap := make(map[int]int, len(snakes))
 	for _, s := range snakes {
-		if s.Head <= s.Tail {
-			return nil, fmt.Errorf("snake head %d must be above tail %d", s.Head, s.Tail)
-		}
 		if s.Head < 1 || s.Head > max {
 			return nil, fmt.Errorf("snake position %d out of range [1, %d]", s.Head, max)
 		}
 		if s.Tail < 1 || s.Tail > max {
 			return nil, fmt.Errorf("snake tail position %d out of range [1, %d]", s.Tail, max)
+		}
+		if s.Head <= s.Tail {
+			return nil, fmt.Errorf("snake head %d must be above tail %d", s.Head, s.Tail)
 		}
 		if s.Head == max {
 			return nil, fmt.Errorf("snake cannot start at the final cell %d", max)

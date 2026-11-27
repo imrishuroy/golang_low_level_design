@@ -85,7 +85,7 @@ func (g *Game) PrintBoard() {
 	// Map position -> player initials.
 	occupants := make(map[int][]string)
 	for _, p := range g.Players {
-		if p.Position > 0 {
+		if p.Position > 0 && len(p.Name) > 0 {
 			initial := string([]rune(p.Name)[0])
 			occupants[p.Position] = append(occupants[p.Position], initial)
 		}

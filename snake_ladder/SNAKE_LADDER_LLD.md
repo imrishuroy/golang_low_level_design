@@ -327,3 +327,414 @@ A: Add an `EventObserver` interface with an `OnMove(player, roll, from, to int)`
 **Mid-level (SDE2):** Separates `Board`, `Game`, and `Player` into distinct types. Validates board construction -- snakes go down, ladders go up, positions are in bounds, no overlap. Introduces a `Dice` interface for testability. Uses a `GameStatus` enum. Handles overshoot. Writes tests that use a `fixedDice` to control outcomes. Explains the no-chaining rule when asked.
 
 **Senior:** All of the above, plus: names the Strategy pattern for `Dice` and explains why it enables `MultiDice` without modifying `Game`. Explains `ApplyCell`'s single-transformation contract and why `RollAndMove` calls it at most once -- and what "chaining" would cost (recursive descent with unknown termination). Suggests the `EventObserver` extension for move notifications. Proactively asks the clarifying question about chaining before implementing, and explains the trade-off between the simple single-lookup design and an optional recursive one.
+
+---
+
+## Class Diagram
+
+```mermaid
+classDiagram
+    class Board {
+        +int Size
+        -map~int,int~ snakes
+        -map~int,int~ ladders
+        +NewBoard(size, snakes, ladders) Board
+        +ApplyCell(position int) int
+        +MaxPosition() int
+    }
+
+    class Game {
+        +Board board
+        +Player[] players
+        +GameStatus status
+        -Dice dice
+        -int currentTurn
+        -Player winner
+        +NewGame(board, players, dice) Game
+        +CurrentPlayer() Player
+        +RollAndMove() int
+        +GetWinner() Player
+        +PrintBoard()
+    }
+
+    class Player {
+        +string ID
+        +string Name
+        +int Position
+    }
+
+    class Snake {
+        +int Head
+        +int Tail
+    }
+
+    class Ladder {
+        +int Bottom
+        +int Top
+    }
+
+    class Dice {
+        <<interface>>
+        +Roll() int
+    }
+
+    class StandardDice {
+        -rand.Rand rng
+        +NewStandardDice(seed) StandardDice
+        +Roll() int
+    }
+
+    class MultiDice {
+        -Dice[] dice
+        +NewMultiDice(dice) MultiDice
+        +Roll() int
+    }
+
+    class GameStatus {
+        <<enumeration>>
+        InProgress
+        Finished
+    }
+
+    Game --> Board : uses
+    Game --> Player : manages
+    Game --> Dice : uses
+    Game --> GameStatus : tracks
+    Board --> Snake : validates
+    Board --> Ladder : validates
+    StandardDice ..|> Dice : implements
+    MultiDice ..|> Dice : implements
+    MultiDice --> Dice : composes
+```
+
+---
+
+## Complete Implementation
+
+### models.go
+
+```go
+package main
+
+type GameStatus int
+
+const (
+	InProgress GameStatus = iota
+	Finished
+)
+
+type Player struct {
+	ID       string
+	Name     string
+	Position int
+}
+
+type Snake struct {
+	Head int
+	Tail int
+}
+
+type Ladder struct {
+	Bottom int
+	Top    int
+}
+```
+
+### dice.go
+
+```go
+package main
+
+import "math/rand"
+
+type Dice interface {
+	Roll() int
+}
+
+type StandardDice struct {
+	rng *rand.Rand
+}
+
+// NewStandardDice creates a six-sided die seeded with seed. Using an explicit seed
+// makes games reproducible in tests without global rand state.
+func NewStandardDice(seed int64) *StandardDice {
+	return &StandardDice{rng: rand.New(rand.NewSource(seed))}
+}
+
+// Roll returns a uniform random integer in [1, 6].
+func (d *StandardDice) Roll() int {
+	return d.rng.Intn(6) + 1
+}
+
+// MultiDice rolls multiple dice and returns their sum.
+// Useful for games where two dice are thrown per turn.
+type MultiDice struct {
+	dice []Dice
+}
+
+// NewMultiDice composes any number of Dice into one that sums their rolls.
+// Pass two StandardDice to simulate classic two-die Snake and Ladder.
+func NewMultiDice(dice ...Dice) *MultiDice {
+	return &MultiDice{dice: dice}
+}
+
+// Roll sums the results of all constituent dice and returns the total.
+func (m *MultiDice) Roll() int {
+	total := 0
+	for _, d := range m.dice {
+		total += d.Roll()
+	}
+	return total
+}
+```
+
+### board.go
+
+```go
+package main
+
+import "fmt"
+
+type Board struct {
+	Size    int
+	snakes  map[int]int
+	ladders map[int]int
+}
+
+func NewBoard(size int, snakes []Snake, ladders []Ladder) (*Board, error) {
+	if size < 2 {
+		return nil, fmt.Errorf("board size must be at least 2, got %d", size)
+	}
+	max := size * size
+
+	snakeMap := make(map[int]int, len(snakes))
+	for _, s := range snakes {
+		if s.Head < 1 || s.Head > max {
+			return nil, fmt.Errorf("snake position %d out of range [1, %d]", s.Head, max)
+		}
+		if s.Tail < 1 || s.Tail > max {
+			return nil, fmt.Errorf("snake tail position %d out of range [1, %d]", s.Tail, max)
+		}
+		if s.Head <= s.Tail {
+			return nil, fmt.Errorf("snake head %d must be above tail %d", s.Head, s.Tail)
+		}
+		if s.Head == max {
+			return nil, fmt.Errorf("snake cannot start at the final cell %d", max)
+		}
+		if _, exists := snakeMap[s.Head]; exists {
+			return nil, fmt.Errorf("duplicate snake head at %d", s.Head)
+		}
+		snakeMap[s.Head] = s.Tail
+	}
+
+	ladderMap := make(map[int]int, len(ladders))
+	for _, l := range ladders {
+		if l.Bottom >= l.Top {
+			return nil, fmt.Errorf("ladder bottom %d must be below top %d", l.Bottom, l.Top)
+		}
+		if l.Bottom < 1 || l.Bottom > max {
+			return nil, fmt.Errorf("ladder position %d out of range [1, %d]", l.Bottom, max)
+		}
+		if l.Top < 1 || l.Top > max {
+			return nil, fmt.Errorf("ladder position %d out of range [1, %d]", l.Top, max)
+		}
+		if _, exists := ladderMap[l.Bottom]; exists {
+			return nil, fmt.Errorf("duplicate ladder bottom at %d", l.Bottom)
+		}
+		if _, isSnakeHead := snakeMap[l.Bottom]; isSnakeHead {
+			return nil, fmt.Errorf("position %d is both a snake head and a ladder bottom", l.Bottom)
+		}
+		ladderMap[l.Bottom] = l.Top
+	}
+
+	return &Board{Size: size, snakes: snakeMap, ladders: ladderMap}, nil
+}
+
+func (b *Board) ApplyCell(position int) int {
+	if tail, ok := b.snakes[position]; ok {
+		return tail
+	}
+	if top, ok := b.ladders[position]; ok {
+		return top
+	}
+	return position
+}
+
+func (b *Board) MaxPosition() int {
+	return b.Size * b.Size
+}
+```
+
+### game.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type Game struct {
+	Board       *Board
+	Players     []*Player
+	Status      GameStatus
+	dice        Dice
+	currentTurn int
+	winner      *Player
+}
+
+func NewGame(board *Board, players []*Player, dice Dice) (*Game, error) {
+	if board == nil {
+		return nil, fmt.Errorf("board must not be nil")
+	}
+	if len(players) == 0 {
+		return nil, fmt.Errorf("at least one player is required")
+	}
+	if dice == nil {
+		return nil, fmt.Errorf("dice must not be nil")
+	}
+	return &Game{
+		Board:   board,
+		Players: players,
+		dice:    dice,
+		Status:  InProgress,
+	}, nil
+}
+
+func (g *Game) CurrentPlayer() *Player {
+	return g.Players[g.currentTurn]
+}
+
+func (g *Game) RollAndMove() (int, error) {
+	if g.Status == Finished {
+		return 0, fmt.Errorf("game is already finished")
+	}
+
+	player := g.CurrentPlayer()
+	roll := g.dice.Roll()
+	newPos := player.Position + roll
+
+	if newPos > g.Board.MaxPosition() {
+		newPos = player.Position
+	} else {
+		newPos = g.Board.ApplyCell(newPos)
+	}
+
+	player.Position = newPos
+
+	if player.Position == g.Board.MaxPosition() {
+		g.Status = Finished
+		g.winner = player
+	}
+
+	g.currentTurn = (g.currentTurn + 1) % len(g.Players)
+	return roll, nil
+}
+
+func (g *Game) GetWinner() *Player {
+	return g.winner
+}
+
+func (g *Game) PrintBoard() {
+	max := g.Board.MaxPosition()
+	occupants := make(map[int][]string)
+	for _, p := range g.Players {
+		if p.Position > 0 && len(p.Name) > 0 {
+			initial := string([]rune(p.Name)[0])
+			occupants[p.Position] = append(occupants[p.Position], initial)
+		}
+	}
+
+	size := g.Board.Size
+	for row := size; row >= 1; row-- {
+		start := (row-1)*size + 1
+		end := row * size
+		var cells []string
+		for col := start; col <= end; col++ {
+			pos := col
+			if pos > max {
+				break
+			}
+			if names, ok := occupants[pos]; ok {
+				cells = append(cells, fmt.Sprintf("[%s]", strings.Join(names, "")))
+			} else {
+				cells = append(cells, " . ")
+			}
+		}
+		if row%2 == 0 {
+			for i, j := 0, len(cells)-1; i < j; i, j = i+1, j-1 {
+				cells[i], cells[j] = cells[j], cells[i]
+			}
+		}
+		fmt.Println(strings.Join(cells, ""))
+	}
+}
+```
+
+### main.go
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	board, err := NewBoard(10,
+		[]Snake{
+			{Head: 99, Tail: 10},
+			{Head: 70, Tail: 30},
+			{Head: 52, Tail: 25},
+			{Head: 36, Tail: 6},
+		},
+		[]Ladder{
+			{Bottom: 4, Top: 56},
+			{Bottom: 14, Top: 72},
+			{Bottom: 22, Top: 58},
+			{Bottom: 41, Top: 79},
+		},
+	)
+	if err != nil {
+		panic(err)
+	}
+
+	alice := &Player{ID: "1", Name: "Alice"}
+	bob := &Player{ID: "2", Name: "Bob"}
+
+	game, err := NewGame(board, []*Player{alice, bob}, NewStandardDice(42))
+	if err != nil {
+		panic(err)
+	}
+
+	fmt.Println("--- Snake and Ladder: Alice vs Bob ---")
+	turn := 0
+	for game.Status == InProgress {
+		turn++
+		player := game.CurrentPlayer()
+		before := player.Position
+
+		roll, err := game.RollAndMove()
+		if err != nil {
+			panic(err)
+		}
+
+		after := player.Position
+		line := fmt.Sprintf("Turn %2d: %s rolled %d: %d -> %d", turn, player.Name, roll, before, after)
+
+		rawLand := before + roll
+		if rawLand <= board.MaxPosition() && rawLand != after {
+			if after < rawLand {
+				line += " (snake!)"
+			} else {
+				line += " (ladder!)"
+			}
+		} else if rawLand > board.MaxPosition() {
+			line += " (overshoot, stay)"
+		}
+
+		fmt.Println(line)
+	}
+
+	fmt.Printf("\nWinner: %s\n", game.GetWinner().Name)
+}
+```
